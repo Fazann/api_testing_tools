@@ -9,7 +9,7 @@ import StatusBadge from '@/components/base/StatusBadge.vue';
 import TabBar, { type Tab as TabItem } from '@/components/base/TabBar.vue';
 import SocketFrameList from '@/components/socket/SocketFrameList.vue';
 import { useAsyncAction } from '@/composables/useAsyncAction';
-import { HIGHLIGHT_LIMIT, highlightJson } from '@/services/highlight';
+import { HIGHLIGHT_LIMIT, highlightJson, type Token } from '@/services/highlight';
 import { useEnvironments } from '@/stores/environments';
 import { useUi } from '@/stores/ui';
 import type { Baseline, PreviousComparison, RunResult } from '@/types';
@@ -19,6 +19,7 @@ import ApproveBaselineDialog from './ApproveBaselineDialog.vue';
 import AssertionResults from './AssertionResults.vue';
 import DiffTable from './DiffTable.vue';
 import HeaderTable from './HeaderTable.vue';
+import ResponseVariableMenu from './ResponseVariableMenu.vue';
 
 const props = defineProps<{ result: RunResult; requestId?: string; allowApprove?: boolean }>();
 const ui = useUi();
@@ -30,6 +31,17 @@ const tab = ref<Tab>('tests');
 const approving = ref(false);
 const baseline = ref<Baseline | null>(null);
 const previous = ref<PreviousComparison | null>(null);
+interface ResponseToken extends Token {
+  variableValue?: string;
+  variableName?: string;
+}
+interface VariableMenuState {
+  x: number;
+  y: number;
+  value: string;
+  suggestedName: string;
+}
+const variableMenu = ref<VariableMenuState | null>(null);
 
 const resp = computed(() => props.result.response);
 /** Transcript of a WebSocket or Socket.IO test; such results have a handshake instead of a response body. */
@@ -42,7 +54,7 @@ const logs = computed(() => props.result.logs ?? []);
 const regressionDiffs = computed(() => props.result.regression?.diffs ?? []);
 const body = computed(() => (resp.value ? prettyBody(resp.value.body, resp.value.contentType) : ''));
 /** Colored tokens when the body is valid JSON (and not too large to highlight). */
-const bodyTokens = computed(() => {
+const bodyTokens = computed<ResponseToken[] | null>(() => {
   const text = body.value;
   if (!text || text.length > HIGHLIGHT_LIMIT) return null;
   try {
@@ -50,7 +62,20 @@ const bodyTokens = computed(() => {
   } catch {
     return null;
   }
-  return highlightJson(text);
+  const tokens: ResponseToken[] = highlightJson(text);
+  let fieldName = '';
+  for (const token of tokens) {
+    if (token.kind === 'key') {
+      fieldName = JSON.parse(token.text) as string;
+      continue;
+    }
+    if (!['string', 'number', 'literal'].includes(token.kind)) continue;
+    const value = JSON.parse(token.text) as string | number | boolean | null;
+    token.variableValue = String(value);
+    token.variableName = fieldName;
+    fieldName = '';
+  }
+  return tokens;
 });
 const tabs = computed<TabItem<Tab>[]>(() => [
   {
@@ -85,6 +110,7 @@ watch(
   () => props.result.id,
   () => {
     previous.value = null;
+    variableMenu.value = null;
     if (props.result.regression && !props.result.regression.passed) tab.value = 'regression';
     else if (failedTests.value > 0 || props.result.assertionResults.length > 0) tab.value = 'tests';
     else tab.value = transcript.value ? 'messages' : 'body';
@@ -111,6 +137,29 @@ async function copyBody() {
   } catch {
     ui.toast('Clipboard is not available', 'error');
   }
+}
+
+function showVariableMenu(token: ResponseToken, x: number, y: number) {
+  if (token.variableValue === undefined) return;
+  variableMenu.value = {
+    x,
+    y,
+    value: token.variableValue,
+    suggestedName: token.variableName || 'response_value',
+  };
+}
+
+function onTokenContextMenu(event: MouseEvent, token: ResponseToken) {
+  if (token.variableValue === undefined) return;
+  event.preventDefault();
+  showVariableMenu(token, event.clientX, event.clientY);
+}
+
+function onTokenKeydown(event: KeyboardEvent, token: ResponseToken) {
+  if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
+  event.preventDefault();
+  const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+  showVariableMenu(token, rect.left, rect.bottom);
 }
 </script>
 
@@ -172,10 +221,15 @@ async function copyBody() {
           <span class="muted small">{{ resp.contentType }}</span
           ><span class="spacer" /><BaseButton variant="ghost" small @click="copyBody">Copy</BaseButton>
         </div>
-        <pre
-          v-if="bodyTokens"
-          class="code body json-view"
-        ><span v-for="(t, i) in bodyTokens" :key="i" :class="t.kind && `tk-${t.kind}`">{{ t.text }}</span></pre>
+        <pre v-if="bodyTokens" class="code body json-view"><span
+          v-for="(t, i) in bodyTokens"
+          :key="i"
+          :class="[t.kind && `tk-${t.kind}`, { 'json-value': t.variableValue !== undefined }]"
+          :tabindex="t.variableValue !== undefined ? 0 : undefined"
+          :title="t.variableValue !== undefined ? 'Right-click to set this value as a variable' : undefined"
+          @contextmenu="onTokenContextMenu($event, t)"
+          @keydown="onTokenKeydown($event, t)"
+        >{{ t.text }}</span></pre>
         <pre v-else class="code body">{{ body || '(empty body)' }}</pre>
       </div>
       <HeaderTable v-else-if="tab === 'headers' && resp" :headers="resp.headers ?? []" />
@@ -224,6 +278,7 @@ async function copyBody() {
       :existing-ignored="baseline?.ignoredPaths"
       @close="approving = false"
     />
+    <ResponseVariableMenu v-if="variableMenu" v-bind="variableMenu" @close="variableMenu = null" />
   </section>
 </template>
 
@@ -260,6 +315,16 @@ async function copyBody() {
 }
 .body {
   max-height: none;
+}
+.json-value {
+  border-radius: 2px;
+  cursor: context-menu;
+}
+.json-value:hover,
+.json-value:focus-visible {
+  background: var(--focus);
+  outline: 1px solid var(--accent);
+  outline-offset: 1px;
 }
 .log {
   display: flex;
