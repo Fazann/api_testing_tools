@@ -105,6 +105,47 @@ describe('RequestView send', () => {
   });
 });
 
+describe('RequestView panel resizing', () => {
+  afterEach(() => {
+    document.body.innerHTML = '';
+    vi.restoreAllMocks();
+  });
+
+  it('resizes the request and response panels by dragging the divider', async () => {
+    const { wrapper } = setup(result());
+    const requestPane = wrapper.find('.top');
+    const responsePane = wrapper.find('.bottom');
+    const divider = wrapper.find('[role="separator"]');
+    vi.spyOn(requestPane.element, 'getBoundingClientRect').mockReturnValue({ height: 400 } as DOMRect);
+    vi.spyOn(responsePane.element, 'getBoundingClientRect').mockReturnValue({ height: 300 } as DOMRect);
+
+    await divider.trigger('pointerdown', { button: 0, clientY: 400 });
+    window.dispatchEvent(new PointerEvent('pointermove', { clientY: 500 }));
+    await wrapper.vm.$nextTick();
+
+    expect((requestPane.element as HTMLElement).style.flexBasis).toBe('500px');
+    expect((requestPane.element as HTMLElement).style.flexGrow).toBe('0');
+    expect(divider.attributes('aria-valuenow')).toBe('71');
+    window.dispatchEvent(new PointerEvent('pointerup'));
+  });
+
+  it('supports keyboard resizing and double-click reset', async () => {
+    const { wrapper } = setup(result());
+    const requestPane = wrapper.find('.top');
+    const responsePane = wrapper.find('.bottom');
+    const divider = wrapper.find('[role="separator"]');
+    vi.spyOn(requestPane.element, 'getBoundingClientRect').mockReturnValue({ height: 400 } as DOMRect);
+    vi.spyOn(responsePane.element, 'getBoundingClientRect').mockReturnValue({ height: 300 } as DOMRect);
+
+    await divider.trigger('keydown', { key: 'ArrowUp' });
+    expect((requestPane.element as HTMLElement).style.flexBasis).toBe('376px');
+
+    await divider.trigger('dblclick');
+    expect(requestPane.attributes('style')).toBeUndefined();
+    expect(divider.attributes('aria-valuenow')).toBe('50');
+  });
+});
+
 describe('RequestView with a socket request', () => {
   afterEach(() => {
     document.body.innerHTML = '';
