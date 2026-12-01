@@ -28,6 +28,7 @@ const { run } = useAsyncAction();
 
 type Tab = 'body' | 'headers' | 'tests' | 'regression' | 'previous' | 'request' | 'console' | 'messages';
 const tab = ref<Tab>('tests');
+const wrapLines = ref(false);
 const approving = ref(false);
 const baseline = ref<Baseline | null>(null);
 const previous = ref<PreviousComparison | null>(null);
@@ -219,9 +220,21 @@ function onTokenKeydown(event: KeyboardEvent, token: ResponseToken) {
       <div v-else-if="tab === 'body' && resp" class="stack">
         <div class="row">
           <span class="muted small">{{ resp.contentType }}</span
-          ><span class="spacer" /><BaseButton variant="ghost" small @click="copyBody">Copy</BaseButton>
+          ><span class="spacer" />
+          <BaseButton
+            variant="ghost"
+            small
+            class="wrap-toggle"
+            :class="{ active: wrapLines }"
+            :aria-pressed="wrapLines"
+            title="Wrap long response lines to fit the panel"
+            @click="wrapLines = !wrapLines"
+          >
+            Wrap lines
+          </BaseButton>
+          <BaseButton variant="ghost" small @click="copyBody">Copy</BaseButton>
         </div>
-        <pre v-if="bodyTokens" class="code body json-view"><span
+        <pre v-if="bodyTokens" class="code body json-view" :class="{ 'wrap-lines': wrapLines }"><span
           v-for="(t, i) in bodyTokens"
           :key="i"
           :class="[t.kind && `tk-${t.kind}`, { 'json-value': t.variableValue !== undefined }]"
@@ -230,7 +243,7 @@ function onTokenKeydown(event: KeyboardEvent, token: ResponseToken) {
           @contextmenu="onTokenContextMenu($event, t)"
           @keydown="onTokenKeydown($event, t)"
         >{{ t.text }}</span></pre>
-        <pre v-else class="code body">{{ body || '(empty body)' }}</pre>
+        <pre v-else class="code body" :class="{ 'wrap-lines': wrapLines }">{{ body || '(empty body)' }}</pre>
       </div>
       <HeaderTable v-else-if="tab === 'headers' && resp" :headers="resp.headers ?? []" />
       <div v-else-if="tab === 'previous'" class="stack">
@@ -315,6 +328,17 @@ function onTokenKeydown(event: KeyboardEvent, token: ResponseToken) {
 }
 .body {
   max-height: none;
+  white-space: pre;
+  word-break: normal;
+}
+.body.wrap-lines {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.wrap-toggle.active {
+  color: var(--accent);
+  background: var(--bg-muted);
 }
 .json-value {
   border-radius: 2px;
