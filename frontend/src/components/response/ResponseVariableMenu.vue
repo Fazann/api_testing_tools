@@ -43,6 +43,16 @@ function close() {
   emit('close');
 }
 
+async function copyValue() {
+  try {
+    await navigator.clipboard.writeText(props.value);
+    ui.toast('Copied response value', 'success');
+    close();
+  } catch {
+    ui.toast('Clipboard is not available', 'error');
+  }
+}
+
 function onDocumentPointerDown(event: MouseEvent) {
   if (!root.value?.contains(event.target as Node)) close();
 }
@@ -123,6 +133,7 @@ function openEnvironments() {
       @keydown.esc.stop="close"
     >
       <p class="menu-title">Set value as variable</p>
+      <button class="copy" role="menuitem" @click="copyValue">Copy value</button>
       <template v-if="envs.selected">
         <p class="scope">{{ envs.selected.name }}</p>
         <div v-if="variables.length" class="variable-list">
@@ -174,6 +185,10 @@ function openEnvironments() {
   color: var(--fg-muted);
   font-size: 12px;
   border-top: 1px solid var(--line);
+}
+.copy {
+  border-top: 1px solid var(--line);
+  border-radius: 0;
 }
 .variable-list {
   max-height: 220px;
